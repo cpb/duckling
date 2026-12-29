@@ -1,16 +1,26 @@
 name: Ruby
 
+# Draft PRs skip CI (job-level guards below); agents run local verification
+# before marking a pull request ready for review.
 on:
   push:
     branches:
       - main
 
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
   workflow_call:
 
 permissions:
   contents: read
+
+# Cancel superseded runs only for pull requests; push and workflow_call runs
+# (including release.yml's tag-triggered call) keep their own group so release
+# and default-branch queue semantics are untouched.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Docs-only PRs skip the suite. This job classifies the PR diff and
@@ -21,7 +31,9 @@ jobs:
   # from release.yml) always report functional: releases never skip, and the
   # main-push run stays as the post-merge backstop.
   changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     name: Detect functional changes
     outputs:
       functional: ${{ steps.filter.outputs.functional }}
@@ -64,8 +76,9 @@ jobs:
   # where a red result only informs. See docs/tz-database-axis.md.
   baseline:
     needs: changes
-    if: needs.changes.outputs.functional == 'true'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.functional == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     name: "Ruby 3.3.6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,7 +141,9 @@ jobs:
   # See docs/tz-database-axis.md.
   timezones:
     needs: baseline
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -204,7 +219,9 @@ jobs:
   # precedes checkout. See docs/tz-database-axis.md.
   tz-containers:
     needs: baseline
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     name: ${{ matrix.name }}
     container: ${{ matrix.image }}
     strategy:
@@ -269,7 +286,9 @@ jobs:
   # of the baseline's outcome (see #98).
   informational:
     needs: baseline
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
